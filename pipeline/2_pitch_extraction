@@ -1,0 +1,48 @@
+# extract_crepe.py
+import os
+import librosa
+import crepe
+import numpy as np
+import pandas as pd
+
+def run_crepe_on_folder(vocal_folder, output_csv="Master_Crepe.csv", log_csv="Crepe_log.csv", sr=44100):
+    os.makedirs(os.path.dirname(output_csv) or ".", exist_ok=True)
+    if os.path.exists(log_csv):
+        processed = set(pd.read_csv(log_csv)["AudioPath"].values)
+    else:
+        processed = set()
+
+    if os.path.exists(output_csv):
+        df_existing = pd.read_csv(output_csv)
+        current_index = int(df_existing["Index"].max()) + 1 if not df_existing.empty else 1
+    else:
+        with open(output_csv, "w") as f:
+            f.write("Index,AudioPath,Tonic,Time,Frequency,Confidence\n")
+        current_index = 1
+
+    new_logs = []
+    for fname in os.listdir(vocal_folder):
+        if not fname.lower().endswith(".wav"): continue
+        path = os.path.join(vocal_folder, fname)
+        if path in processed:
+            print("Skipping:", fname); continue
+
+        print("CREPE on:", fname)
+        y, _ = librosa.load(path, sr=sr)
+        time, frequency, confidence, _ = crepe.predict(y, sr, viterbi=True, step_size=20, model_capacity="tiny")
+        tonic = fname.rsplit("_", 1)[-1].replace(".wav","") if "_" in fname else "unknown"
+
+        # write rows: each time step as its own row
+        rows = []
+        for t, f0, conf in zip(time, frequency, confidence):
+            rows.append([current_index, path, tonic, t, f0, conf])
+        pd.DataFrame(rows, columns=["Index","AudioPath","Tonic","Time","Frequency","Confidence"]).to_csv(output_csv, mode='a', header=False, index=False)
+        new_logs.append(path)
+        current_index += 1
+        print("Saved CREPE results for:", fname)
+
+    if new_logs:
+        pd.DataFrame({"AudioPath": new_logs}).to_csv(log_csv, mode='a', index=False, header=not os.path.exists(log_csv))
+
+if __name__ == "__main__":
+    run_crepe_on_folder(r"C:\Users\nandh\Downloads\Carnatic_Vocals", output_csv="Master_Crepe.csv", log_csv="Crepe_log.csv")
